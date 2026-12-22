@@ -6,7 +6,7 @@ A whole-exome sequencing (WES) germline variant-calling workflow using the NA128
 
 The analysis covers read quality control, preprocessing, GRCh38 alignment, duplicate marking, base quality score recalibration, variant discovery, genotype assignment, hard filtering and functional annotation.
 
-Detailed methodology and results are documented in [the analysis report](reports/stage-01-raw-qc.md).
+Detailed methodology and results are documented in [the analysis report](reports/NA12878-germline-variant-calling-report.md).
 
 ## Dataset
 

@@ -51,7 +51,7 @@ The CSV contains 61 rows for MAPQ scores 0 through 60.
 ## Full analysis
 
 The complete methodology, parameters, results and references are
-documented in reports/stage-01-raw-qc.md.
+documented in reports/NA12878-germline-variant-calling-report.md.
 
 The original Picard read-group assignment command was not recovered.
 This guide therefore does not claim that the entire workflow can
