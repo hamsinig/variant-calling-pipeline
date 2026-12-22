@@ -9,9 +9,13 @@ dependencies:
   - openjdk=21
   - bwa
   - samtools
+  - htslib
   - fastqc
   - fastp
   - bcftools
-  - snpsift
-  - snpeff
+  - mosdepth
   - picard
+  - snpeff
+  - pandas
+  - matplotlib
+  - pillow
