@@ -1,14 +1,148 @@
-# Germline Variant Calling Pipeline: Quality Assessment and Variant Analysis of Whole-Exome Sequencing Data
+# Germline Whole-Exome Variant Calling and Functional Annotation: An Analysis of NA12878
 
+## Abstract
+
+This project implemented an end-to-end germline variant-calling workflow using whole-exome sequencing data from the NA12878 reference sample (SRA accession SRR1611184). The workflow included raw read quality assessment, preprocessing, alignment to the GRCh38 reference genome, duplicate marking, base quality score recalibration, variant discovery, genotype assignment, hard filtering and functional annotation.
+
+Following preprocessing, approximately 94.90% of the original paired-end reads were retained. Alignment using BWA-MEM achieved a primary mapping rate of 99.88%. GATK HaplotypeCaller and GenotypeGVCFs generated a callset containing 56,744 variant records. Hard filtering classified 50,074 records (88.25%) as PASS and flagged 6,670 (11.75%) for further evaluation.
+
+Functional annotation using SnpEff identified 265 HIGH-impact annotation entries (not necessarily 265 unique variants). Exploratory read-level investigations of variants annotated in ZNF717, PRPF3 and CELA1 highlighted the importance of examining alignment evidence alongside predicted functional consequences.
+
+This project establishes a computational workflow for germline WES variant discovery, quality assessment and annotation. Benchmark-based accuracy evaluation and experimental validation remain important future steps.
+
+## Table of Contents
+
+- [Abstract](#abstract)
+- [Introduction](#introduction)
+- [Methods and Tools](#methods-and-tools)
+- [Workflow Overview](#workflow-overview)
+- [Stage 1 — Raw Sequencing Data Quality Assessment](#stage-1--raw-sequencing-data-quality-assessment)
+- [Stage 2 — Read Preprocessing and Quality Assessment](#stage-2--read-preprocessing-and-quality-assessment)
+- [Stage 3 — Reference Genome Preparation (GRCh38)](#stage-3--reference-genome-preparation-grch38)
+- [Stage 4 — Read Alignment Using BWA-MEM](#stage-4--read-alignment-using-bwa-mem)
+- [Stage 5 — Duplicate Marking Using Picard MarkDuplicates](#stage-5--duplicate-marking-using-picard-markduplicates)
+- [Stage 6 — Base Quality Score Recalibration (BQSR) Using GATK](#stage-6--base-quality-score-recalibration-bqsr-using-gatk)
+- [Stage 7 — Germline Variant Discovery Using GATK HaplotypeCaller](#stage-7--germline-variant-discovery-using-gatk-haplotypecaller)
+- [Stage 8 — Genotype Assignment Using GATK GenotypeGVCFs](#stage-8--genotype-assignment-using-gatk-genotypegvcfs)
+- [Stage 9 — Variant Quality Filtering Using GATK VariantFiltration](#stage-9--variant-quality-filtering-using-gatk-variantfiltration)
+- [Stage 10 — Functional Variant Annotation Using SnpEff](#stage-10--functional-variant-annotation-using-snpeff)
+- [Stage 11 — Exploratory Candidate Variant Investigation](#stage-11--exploratory-candidate-variant-investigation)
+- [Stage 12 — Final Pipeline Validation and Overall Results](#stage-12--final-pipeline-validation-and-overall-results)
+- [Overall Conclusion](#overall-conclusion)
+- [Limitations and Future Work](#limitations-and-future-work)
+- [References](#references)
+
+## Introduction
+
+### Background
+
+Genetic variation refers to differences in DNA sequence between individuals. Germline variants are inherited genetic changes that are generally present throughout an individual's genome and can contribute to differences in biological traits, disease susceptibility and drug response.
+
+Whole-exome sequencing (WES) is a sequencing approach that focuses on protein-coding regions of the genome. Although these regions represent only a fraction of the genome, they contain many variants relevant to human biology and genetic disease. WES therefore provides a practical approach for identifying coding and nearby splice-region variants.
+
+Identifying variants from sequencing data requires several computational steps. Sequencing reads must first be assessed for quality, processed and aligned against a reference genome. Variant-calling algorithms then identify candidate differences between the aligned reads and the reference. These calls require quality assessment, filtering and functional annotation before biological interpretation.
+
+Importantly, a predicted functional consequence does not by itself establish that a variant is pathogenic. Read-level evidence, genomic context, annotation quality and independent validation all influence how confidently a candidate can be interpreted.
+
+### Research Question
+
+How can germline variants be identified and characterised from whole-exome sequencing reads using a reproducible computational workflow, and how can read-level evidence support the evaluation of selected functionally annotated variants?
+
+### Project Objectives
+
+The objectives of this project were to:
+
+1. Assess the quality of raw paired-end whole-exome sequencing reads.
+2. Preprocess the reads and evaluate improvements in sequencing quality.
+3. Prepare and verify the GRCh38 reference genome for alignment.
+4. Align the processed reads and assess mapping quality and exome target coverage.
+5. Mark potential duplicate reads and perform base quality score recalibration.
+6. Discover germline variants and assign genotypes using GATK.
+7. Apply hard-filtering criteria to classify variant records for further evaluation.
+8. Annotate the filtered variants using SnpEff.
+9. Investigate selected HIGH-impact annotations using read-level evidence.
+10. Validate the integrity and consistency of the principal pipeline outputs.
+
+### Dataset and Scope
+
+This analysis used the NA12878 whole-exome sequencing dataset obtained from the Sequence Read Archive under accession **SRR1611184**. The reads were aligned against the Broad Institute GRCh38 reference genome.
+
+The project covers read-level quality control, preprocessing, alignment, variant discovery, filtering, functional annotation and exploratory candidate investigation.
+
+The analysis was restricted to a single whole-exome sequencing sample. It did not include a formal comparison against a Genome in a Bottle (GIAB) benchmark truth set, population-level analysis or experimental validation. Consequently, the results describe the computational callset and its quality-control characteristics rather than a measured estimate of variant-calling accuracy or clinical pathogenicity.
+
+## Methods and Tools
+
+### Study Design
+
+This study used a single-sample germline whole-exome sequencing (WES) workflow to identify, genotype, filter and functionally annotate variants in the NA12878 reference sample (SRA accession SRR1611184). The analysis was performed against the Broad Institute GRCh38 reference genome and restricted to the exome capture targets where specified.
+
+### Computational Methods
+
+| Analysis component | Method or software | Purpose |
+|---|---|---|
+| Raw read quality control | FastQC [1] | Assess the quality characteristics of raw sequencing reads. |
+| Read preprocessing | fastp [2] | Perform adapter trimming and quality-based read preprocessing. |
+| Reference preparation | Broad Institute GRCh38 [15] | Prepare the reference FASTA and required alignment and sequence dictionary indexes. |
+| Read alignment | BWA-MEM [3, 14] | Align processed paired-end reads against the reference genome. |
+| Alignment quality control | SAMtools [4, 5] | Inspect alignment statistics, sort and index BAM files, and verify BAM integrity. |
+| Exome coverage | mosdepth [6] | Quantify sequencing depth across the capture target intervals. |
+| Duplicate marking | Picard MarkDuplicates [7] | Identify and mark duplicate sequencing reads. |
+| Base quality recalibration | GATK BaseRecalibrator and ApplyBQSR [8–10] | Model systematic base-quality errors and apply recalibration. |
+| Variant discovery | GATK HaplotypeCaller [8–10] | Perform local haplotype-based variant discovery and generate a GVCF. |
+| Genotype assignment | GATK GenotypeGVCFs [8–10] | Convert the reference-confidence GVCF into a genotyped VCF. |
+| Variant filtering | GATK SelectVariants and VariantFiltration [8–10] | Extract variant classes and apply selected hard-filtering criteria. |
+| VCF inspection | BCFtools [5] | Inspect variant records, annotations and output consistency. |
+| Functional annotation | SnpEff 5.3a [11] | Predict variant consequences using the GRCh38 MANE v1.2 Ensembl database [17, 18]. |
+
+### Reference Resources
+
+The principal reference resources used in the workflow were:
+
+- **Reference genome:** Broad Institute GRCh38 assembly (`Homo_sapiens_assembly38.fasta`) [15].
+- **Exome capture targets:** SeqCap EZ Exome Library v3.0 target intervals in GRCh38 coordinates.
+- **Known variant sites for BQSR:** dbSNP138 [12] and the Mills and 1000G gold-standard indel resource [13].
+- **Functional annotation database:** `GRCh38.mane.1.2.ensembl`.
+
+The known-sites resources were used during base quality score recalibration, while the selected SnpEff database provided transcript-based functional consequence annotations.
+
+### Variant Interpretation Strategy
+
+The resulting variant callset was evaluated using variant-level quality annotations and separate hard-filtering criteria for SNPs and indels. Complex and mixed variant records were handled separately to preserve records not represented by straightforward SNP or indel extraction.
+
+Variants receiving HIGH-impact SnpEff annotations were considered for exploratory candidate investigation. Selected candidates were examined using read-level evidence, including allele support and local alignment characteristics. These investigations were exploratory and were not treated as clinical classification or independent experimental validation.
+
+## Workflow Overview
+
+The analysis followed a sequential germline whole-exome sequencing workflow, beginning with raw read quality assessment and ending with functional annotation, exploratory candidate investigation and validation.
+
+```mermaid
+    flowchart TD
+    A["Raw paired-end FASTQ files"] --> B["Stage 1: Raw read quality assessment"]
+    B --> C["Stage 2: Read preprocessing and quality assessment"]
+    C --> D["Stage 3: GRCh38 reference preparation"]
+    D --> E["Stage 4: BWA-MEM alignment and exome coverage"]
+    E --> F["Stage 5: Duplicate marking"]
+    F --> G["Stage 6: Base quality score recalibration"]
+    G --> H["Stage 7: HaplotypeCaller variant discovery"]
+    H --> I["Stage 8: Genotype assignment"]
+    I --> J["Stage 9: Variant quality filtering"]
+    J --> K["Stage 10: SnpEff functional annotation"]
+    K --> L["Stage 11: Exploratory candidate investigation"]
+    L --> M["Stage 12: Final pipeline validation"]
+    M --> N["Final annotated variant callset"]
+```
+
+Each stage generated intermediate files and quality-control results used by subsequent stages. The workflow was designed to preserve traceability between the input sequencing reads, intermediate alignment and variant files, and the final annotated callset.
 ## Stage 1 — Raw Sequencing Data Quality Assessment
 
-### 1. Objective
+### 1.1 Objective
 
 The objective of this stage was to assess the quality and characteristics of the raw paired-end whole-exome sequencing (WES) reads before proceeding with read preprocessing and alignment.
 
 Quality assessment was performed to identify potential sequencing errors, nucleotide composition biases, GC-content deviations, sequence duplication and adapter contamination.
 
-### 2. Dataset and Input Files
+### 1.2 Dataset and Input Files
 
 The analysis used the NA12878 whole-exome sequencing dataset, accession **SRR1611184**.
 
@@ -34,7 +168,7 @@ The sequencing data was downloaded from the Sequence Read Archive (SRA) and conv
 
 The two files represent the forward and reverse reads generated from the same set of DNA fragments. Each R1 read is paired with a corresponding R2 read.
 
-### 3. Methodology
+### 1.3 Methodology
 
 Raw read quality assessment was performed using **FastQC**.
 
@@ -64,9 +198,9 @@ The following modules were examined:
 
 FastQC reports were generated independently for R1 and R2.
 
-### 4. Results and Observations
+### 1.4 Results and Observations
 
-#### 4.1 Per Base Sequence Quality
+#### 1.4.1 Per Base Sequence Quality
 
 Both R1 and R2 passed the FastQC per-base sequence quality assessment.
 
@@ -76,7 +210,7 @@ R2 also exhibited high initial quality scores, followed by a more pronounced dec
 
 This suggests that a subset of reads contains lower-quality terminal bases, even though the majority of reads retain relatively high quality.
 
-#### 4.2 Per Tile Sequence Quality
+#### 1.4.2 Per Tile Sequence Quality
 
 Both reads passed this assessment.
 
@@ -84,7 +218,7 @@ The quality distribution across sequencing tiles was predominantly uniform, with
 
 This indicates an absence of obvious widespread spatial quality problems across the sequencing flow cell.
 
-#### 4.3 Per Sequence Quality Scores
+#### 1.4.3 Per Sequence Quality Scores
 
 Both R1 and R2 passed this assessment.
 
@@ -92,7 +226,7 @@ The distribution of mean Phred quality scores per read showed a prominent peak a
 
 This indicates that most individual reads have high average sequencing quality, despite the decline in quality observed at the terminal positions.
 
-#### 4.4 Per Base Sequence Content
+#### 1.4.4 Per Base Sequence Content
 
 Both R1 and R2 passed this assessment.
 
@@ -116,7 +250,7 @@ The reads therefore exhibited a higher proportion of A and T nucleotides than G 
 
 No substantial positional nucleotide-composition fluctuations were observed after the initial bases.
 
-#### 4.5 Per Sequence GC Content
+#### 1.4.5 Per Sequence GC Content
 
 Both R1 and R2 received a FastQC warning for per-sequence GC content.
 
@@ -128,13 +262,13 @@ This indicates a deviation from the expected statistical GC distribution.
 
 Since the dataset consists of whole-exome sequencing reads, non-uniform target capture and library preparation biases may contribute to this pattern. However, the FastQC result alone cannot establish the underlying cause or confirm contamination.
 
-#### 4.6 Per Base N Content
+#### 1.4.6 Per Base N Content
 
 Both R1 and R2 passed this assessment.
 
 No significant positional accumulation of undetermined nucleotide calls (N bases) was detected according to FastQC's quality criteria.
 
-#### 4.7 Sequence Length Distribution
+#### 1.4.7 Sequence Length Distribution
 
 Both reads passed this assessment.
 
@@ -142,7 +276,7 @@ The sequence length distribution showed a sharp peak at 100 bp, with essentially
 
 This was consistent with the expected read length of the sequencing dataset.
 
-#### 4.8 Sequence Duplication Levels
+#### 1.4.8 Sequence Duplication Levels
 
 Both R1 and R2 received a FastQC warning for sequence duplication levels.
 
@@ -162,13 +296,13 @@ Possible explanations include PCR amplification during library preparation and r
 
 These estimates are based on identical read sequences and should not be interpreted as direct measurements of PCR duplicates. Alignment-based duplicate identification will be performed later using genomic mapping coordinates.
 
-#### 4.9 Overrepresented Sequences
+#### 1.4.9 Overrepresented Sequences
 
 Both R1 and R2 passed this assessment.
 
 FastQC did not detect significant overrepresented sequence populations according to its reporting criteria.
 
-#### 4.10 Adapter Content
+#### 1.4.10 Adapter Content
 
 Both R1 and R2 passed this assessment.
 
@@ -176,7 +310,7 @@ The adapter-content profiles remained close to zero across read positions, indic
 
 No substantial adapter-related trimming requirement was identified at this stage.
 
-### 5. Overall FastQC Summary
+### 1.5 Overall FastQC Summary
 
 The FastQC results for both paired-end read files are summarised below.
 
@@ -208,7 +342,7 @@ The FastQC results for both paired-end read files are summarised below.
 
 Both files passed nine of the eleven FastQC modules and received warnings in two modules: per-sequence GC content and sequence duplication levels.
 
-### 6. Discussion
+### 1.6 Discussion
 
 The raw sequencing data demonstrated generally good quality characteristics.
 
@@ -222,7 +356,7 @@ Second, both reads exhibited appreciable sequence-level duplication. This may ar
 
 Additionally, R2 exhibited a more pronounced decline in per-base quality towards the 3′ end than R1. Although both files passed the overall per-base quality assessment, this terminal quality deterioration warrants consideration during read preprocessing.
 
-### 7. Conclusion and Next Steps
+### 1.7 Conclusion and Next Steps
 
 The raw sequencing data was found to be suitable for proceeding to the read preprocessing stage, subject to further quality assessment.
 
@@ -240,7 +374,7 @@ The cleaned paired-end reads will subsequently be used for alignment against the
 
 ## Stage 2 — Read Preprocessing and Quality Assessment
 
-### 1. Objective
+### 2.1 Objective
 
 The objective of this stage was to preprocess the raw paired-end whole-exome sequencing reads using fastp and evaluate the effect of preprocessing on sequencing quality.
 
@@ -248,7 +382,7 @@ The primary goals were to remove low-quality terminal bases, detect and trim ada
 
 Post-preprocessing quality assessment was performed using FastQC to compare the original and trimmed reads.
 
-### 2. Input Dataset
+### 2.2 Input Dataset
 
 The input consisted of the original paired-end FASTQ files generated during Stage 1.
 
@@ -266,7 +400,7 @@ The input consisted of the original paired-end FASTQ files generated during Stag
 
 Both files were processed together to preserve the pairing between reads originating from the same DNA fragments.
 
-### 3. Methodology
+### 2.3 Methodology
 
 3.1. Tool Used
 
@@ -352,9 +486,9 @@ fastp \
 
 The original FASTQ files were preserved, and the preprocessed reads were written as compressed FASTQ files on the external SSD.
 
-### 4. fastp Results
+### 2.4 fastp Results
 
-#### 4.1 Read Retention
+#### 2.4.1 Read Retention
 
 The number of reads before and after preprocessing is summarised below.
 
@@ -374,7 +508,7 @@ A total of 120,781,334 individual reads were retained across both mates, corresp
 
 Approximately 94.90% of the original read pairs were retained following preprocessing.
 
-#### 4.2 Filtering Summary
+#### 2.4.2 Filtering Summary
 
 The fastp filtering results were:
 
@@ -398,7 +532,7 @@ This is consistent with the application of quality-based terminal trimming follo
 
 The filtering categories above represent individual reads, not paired-end read pairs.
 
-#### 4.3 Base Quality Improvement
+#### 2.4.3 Base Quality Improvement
 
 The percentage of bases meeting different Phred quality thresholds before and after preprocessing is shown below.
 
@@ -418,7 +552,7 @@ R2 initially exhibited lower base quality than R1, consistent with the raw FastQ
 
 The increase in quality percentages indicates an improvement in the quality distribution of the retained reads following preprocessing.
 
-#### 4.4 Adapter Trimming
+#### 2.4.4 Adapter Trimming
 
 The fastp report recorded:
 
@@ -428,7 +562,7 @@ The fastp report recorded:
 
 The initial FastQC assessment had shown negligible adapter contamination. The relatively small number of reads requiring adapter trimming is consistent with this observation.
 
-#### 4.5 Additional Statistics
+#### 2.4.5 Additional Statistics
 
 Additional statistics reported by fastp included:
 
@@ -448,9 +582,9 @@ The estimated insert size peak of 169 bp represents the inferred DNA fragment le
 
 The fastp duplication estimate is distinct from the sequence-level duplication estimate reported by FastQC. Coordinate-based duplicate marking will be performed after alignment.
 
-### 5. Post-Preprocessing FastQC Assessment
+### 2.5 Post-Preprocessing FastQC Assessment
 
-#### 5.1 Objective
+#### 2.5.1 Objective
 
 FastQC was performed again on the preprocessed R1 and R2 files to independently evaluate the effects of read preprocessing.
 
@@ -476,7 +610,7 @@ This enabled direct visual comparison of the following modules:
 
 8. Adapter content
 
-#### 5.2 R1 — Raw versus Trimmed Comparison
+#### 2.5.2 R1 — Raw versus Trimmed Comparison
 
 ![Raw versus trimmed FastQC comparison for R1](figures/fastqc_comparison_R1.png)
 
@@ -570,7 +704,7 @@ This is consistent with the initial FastQC assessment and the relatively small a
 
 **Interpretation:** No substantial adapter contamination was observed in the trimmed R1 reads.
 
-#### 5.3 R1 Comparison Summary
+#### 2.5.3 R1 Comparison Summary
 
 | FastQC module | Observation after preprocessing |
 
@@ -592,7 +726,7 @@ This is consistent with the initial FastQC assessment and the relatively small a
 
 | Adapter content | Remained negligible |
 
-#### 5.4 Interpretation of R1 Results
+#### 2.5.4 Interpretation of R1 Results
 
 The comparison indicates that preprocessing produced a measurable but relatively modest improvement in R1 base quality.
 
@@ -606,7 +740,7 @@ This is expected because quality trimming primarily addresses low-quality termin
 
 The results suggest that preprocessing improved base quality without substantially altering the overall characteristics of the retained R1 reads.
 
-#### 5.5 R2 — Raw versus Trimmed Comparison
+#### 2.5.5 R2 — Raw versus Trimmed Comparison
 
 The raw R2 reads initially exhibited lower base quality than R1, particularly towards the 3′ end. The visual comparison of raw and trimmed R2 was performed using the same eight FastQC modules.
 
@@ -714,7 +848,7 @@ This observation is consistent with the initial FastQC assessment and the relati
 
 **Interpretation:** No substantial adapter contamination was observed in the trimmed R2 reads.
 
-#### 5.6 R2 Comparison Summary
+#### 2.5.6 R2 Comparison Summary
 
 | FastQC module | Observation after preprocessing |
 
@@ -736,7 +870,7 @@ This observation is consistent with the initial FastQC assessment and the relati
 
 | Adapter content | Remained negligible |
 
-#### 5.7 Combined R1 and R2 Comparison
+#### 2.5.7 Combined R1 and R2 Comparison
 
 The raw and trimmed FastQC reports demonstrate that the effect of preprocessing differed between the two read files.
 
@@ -768,7 +902,7 @@ The comparison across both read files is summarised below.
 
 The comparison indicates that R2 benefited more noticeably from quality-based trimming than R1, consistent with its poorer initial terminal quality.
 
-### 6. Discussion
+### 2.6 Discussion
 
 The preprocessing stage retained approximately 94.90% of the original paired-end reads while improving the proportion of bases meeting Q20, Q30 and Q40 quality thresholds.
 
@@ -798,7 +932,7 @@ It is important to distinguish between sequence-level duplication estimates repo
 
 Overall, the results demonstrate that preprocessing improved base quality while retaining approximately 94.90% of the original paired-end read pairs. The improvement was more pronounced in R2, while the overall nucleotide composition and other underlying read characteristics remained broadly consistent.
 
-### 7. Conclusion and Next Steps
+### 2.7 Conclusion and Next Steps
 
 Preprocessing using fastp retained approximately 94.90% of the original paired-end reads while improving the proportions of bases meeting Q20, Q30 and Q40 quality thresholds.
 
@@ -832,7 +966,7 @@ The next stage will involve preparation of the GRCh38 human reference genome, fo
 ### 3.1 Objective
 The objective of this stage was to obtain and inspect the human GRCh38 reference genome required for alignment of the preprocessed paired-end WES reads.
 
-A reference genome provides the coordinate framework against which sequencing reads are aligned. In this workflow, the GRCh38 reference will be used by BWA-MEM during read alignment and by downstream tools during variant calling and annotation.
+A reference genome provides the coordinate framework against which sequencing reads are aligned. In this workflow, the GRCh38 reference was used by BWA-MEM during read alignment and by downstream tools during variant calling and annotation.
 ### 3.2 Reference Genome Selection
 The reference selected for this workflow was the Broad Institute GATK resource:
 - Reference build: GRCh38
@@ -2817,7 +2951,7 @@ Several limitations should be considered when interpreting the results:
 
 Potential future extensions include:
 
-- Benchmarking the callset against an appropriate NA12878 truth set.
+- Benchmarking the callset against the Genome in a Bottle (GIAB) NA12878/HG001 truth set [19].
 - Evaluating duplicate-adjusted coverage across the exome targets.
 - Normalising and left-aligning complex variant representations before downstream comparison.
 - Investigating candidate variants using additional transcript and population-frequency resources.
@@ -2827,3 +2961,46 @@ Potential future extensions include:
 The final outputs provide a reproducible starting point for further germline variant analysis, while the documented limitations distinguish computational predictions from experimentally established biological findings.
 
 **Overall project status: Completed — Germline WES variant-calling, quality filtering, functional annotation and exploratory candidate investigation.**
+
+
+## References
+
+1. Andrews, S. (2010). *FastQC: A Quality Control Tool for High Throughput Sequence Data*. Babraham Bioinformatics. https://www.bioinformatics.babraham.ac.uk/projects/fastqc/
+
+2. Chen, S., Zhou, Y., Chen, Y., & Gu, J. (2018). fastp: An ultra-fast all-in-one FASTQ preprocessor. *Bioinformatics, 34*(17), i884–i890. https://doi.org/10.1093/bioinformatics/bty560
+
+3. Li, H., & Durbin, R. (2009). Fast and accurate short read alignment with Burrows–Wheeler transform. *Bioinformatics, 25*(14), 1754–1760. https://doi.org/10.1093/bioinformatics/btp324
+
+4. Li, H., Handsaker, B., Wysoker, A., et al. (2009). The Sequence Alignment/Map format and SAMtools. *Bioinformatics, 25*(16), 2078–2079. https://doi.org/10.1093/bioinformatics/btp352
+
+5. Danecek, P., Bonfield, J. K., Liddle, J., et al. (2021). Twelve years of SAMtools and BCFtools. *GigaScience, 10*(2), giab008. https://doi.org/10.1093/gigascience/giab008
+
+6. Pedersen, B. S., & Quinlan, A. R. (2018). Mosdepth: Quick coverage calculation for genomes and exomes. *Bioinformatics, 34*(5), 867–868. https://doi.org/10.1093/bioinformatics/btx699
+
+7. Broad Institute. (n.d.). *Picard Toolkit*. https://broadinstitute.github.io/picard/
+
+8. McKenna, A., Hanna, M., Banks, E., et al. (2010). The Genome Analysis Toolkit: A MapReduce framework for analyzing next-generation DNA sequencing data. *Genome Research, 20*(9), 1297–1303. https://doi.org/10.1101/gr.107524.110
+
+9. DePristo, M. A., Banks, E., Poplin, R., et al. (2011). A framework for variation discovery and genotyping using next-generation DNA sequencing data. *Nature Genetics, 43*, 491–498. https://doi.org/10.1038/ng.806
+
+10. Van der Auwera, G. A., Carneiro, M. O., Hartl, C., et al. (2013). From FastQ data to high-confidence variant calls: The Genome Analysis Toolkit Best Practices pipeline. *Current Protocols in Bioinformatics, 43*, 11.10.1–11.10.33. https://doi.org/10.1002/0471250953.bi1110s43
+
+11. Cingolani, P., Platts, A., Wang, L. L., et al. (2012). A program for annotating and predicting the effects of single nucleotide polymorphisms, SnpEff. *Fly, 6*(2), 80–92. https://doi.org/10.4161/fly.19695
+
+12. Sherry, S. T., Ward, M. H., Kholodov, M., et al. (2001). dbSNP: The NCBI database of genetic variation. *Nucleic Acids Research, 29*(1), 308–311. https://doi.org/10.1093/nar/29.1.308
+
+13. Mills, R. E., Luttig, C. T., Larkins, C. E., et al. (2006). An initial map of insertion and deletion (INDEL) variation in the human genome. *Genome Research, 16*(9), 1182–1190. https://doi.org/10.1101/gr.4565806
+
+14. Li, H. (2013). Aligning sequence reads, clone sequences and assembly contigs with BWA-MEM. *arXiv*. https://arxiv.org/abs/1303.3997
+
+15. Broad Institute. (n.d.). *Human reference genome GRCh38: Homo_sapiens_assembly38.fasta*. https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/Homo_sapiens_assembly38.fasta
+
+16. National Center for Biotechnology Information. (n.d.). *Sequence Read Archive: SRR1611184*. https://www.ncbi.nlm.nih.gov/sra/SRR1611184
+
+17. Morales, J., Pujar, S., Loveland, J. E., et al. (2022). A joint NCBI and EMBL-EBI transcript set for clinical genomics and research. *Nature, 604*, 310–315. https://doi.org/10.1038/s41586-022-04558-8
+
+18. Ensembl. (n.d.). *MANE: Matched Annotation from NCBI and EMBL-EBI*. https://www.ensembl.org/info/genome/genebuild/mane.html
+
+19. National Institute of Standards and Technology (NIST). Genome in a Bottle: NA12878/HG001 benchmark variant calls and high-confidence regions. https://www.nist.gov/programs-projects/genome-bottle
+
+20. Cabanski, C. R., et al. (2014). cDNA Hybrid Capture Improves Transcriptome Analysis on Low-Input and Archived Samples. Journal of Molecular Diagnostics, 16(4), 440–451. https://doi.org/10.1016/j.jmoldx.2014.03.004
